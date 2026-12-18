@@ -102,6 +102,7 @@
       c: d.c || 0,
       f: d.f || 0,
       source: d.source || 'manual',
+      est: !!d.est,
       edited: false,
       photo: d.photo || null
     };
@@ -121,7 +122,7 @@
 
   function renderChat() {
     if (!state.chat.length) {
-      el.messages.innerHTML = '<div class="b bot">Type a meal with calories, e.g. Chicken bowl 620 kcal.</div>';
+      el.messages.innerHTML = '<div class="b bot">Type what you ate, e.g. 3 eggs and toast, or add calories: Chicken bowl 620 kcal.</div>';
       return;
     }
     el.messages.innerHTML = state.chat.map(function (m) {
@@ -149,7 +150,7 @@
     pendingPhoto = null;
     var today = ymd(new Date());
     addEntry({
-      name: res.name, kcal: res.kcal, p: res.p, c: res.c, f: res.f,
+      name: res.name, kcal: res.kcal, p: res.p, c: res.c, f: res.f, est: res.est,
       source: photo ? 'photo' : source, photo: photo, date: today
     });
 
@@ -159,7 +160,15 @@
     if (t > max) status = 'Over by ' + fmt(t - max) + '.';
     else if (t >= max * state.settings.warnAt / 100) status = 'Close to max: ' + fmt(max - t) + ' left.';
     else status = fmt(max - t) + ' left today.';
-    say('bot', 'Logged ' + fmt(res.kcal) + ' kcal. ' + status);
+    if (res.est) {
+      var parts = res.items.map(function (x) {
+        return (x.qty === 1 ? '' : x.qty + ' × ') + x.food + ' ' + fmt(x.kcal);
+      }).join(', ');
+      say('bot', 'Logged about ' + fmt(res.kcal) + ' kcal (' + parts + '). ' + status +
+        ' Tap it in Today to adjust.');
+    } else {
+      say('bot', 'Logged ' + fmt(res.kcal) + ' kcal. ' + status);
+    }
     return true;
   }
 
@@ -261,7 +270,7 @@
       .filter(function (e) { return e.date === selectedDate; })
       .sort(function (a, b) { return a.time < b.time ? -1 : 1; });
     var rows = list.map(function (e) {
-      var src = e.edited ? 'Edited' : SRC_LABEL[e.source];
+      var src = e.edited ? 'Edited' : e.est ? 'Estimate' : SRC_LABEL[e.source];
       return '<button class="row" data-id="' + e.id + '"><div><div>' + esc(e.name) + '</div>' +
         '<small>' + MEAL_LABEL[e.meal] + ' · ' + e.time + ' · ' + src + '</small>' +
         '<small>P ' + fmt(e.p) + ' · C ' + fmt(e.c) + ' · F ' + fmt(e.f) + ' g</small></div>' +
@@ -320,7 +329,13 @@
     var name = el.fName.value.trim();
     var kcal = parseFloat(el.fKcal.value);
     if (!name || isNaN(kcal) || kcal < 0) {
-      (name ? el.fKcal : el.fName).focus();
+      var bad = name ? el.fKcal : el.fName;
+      bad.setCustomValidity(name ? 'Add calories' : 'Add a name');
+      bad.reportValidity();
+      bad.addEventListener('input', function clear() {
+        bad.setCustomValidity('');
+        bad.removeEventListener('input', clear);
+      });
       return;
     }
     var data = {
@@ -333,7 +348,7 @@
     };
     var e = editingId && state.entries.find(function (x) { return x.id === editingId; });
     if (e) {
-      Object.assign(e, data, { edited: true });
+      Object.assign(e, data, { edited: true, est: false });
       persist();
     } else {
       addEntry(Object.assign({ source: 'manual', date: selectedDate, time: hm(new Date()) }, data));
